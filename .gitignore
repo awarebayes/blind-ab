@@ -1,0 +1,7 @@
+votes.jsonl
+data/
+media/
+outputs/
+/queue.json
+__pycache__/
+.DS_Store

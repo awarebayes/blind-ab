@@ -1,0 +1,122 @@
+[
+ {
+  "id": "model_b vs model_a/scene_2",
+  "group": "model_b vs model_a",
+  "kind": "test",
+  "job": "scene_2",
+  "base": "baseline",
+  "cand": "candidate",
+  "base_file": "example/a/scene_2.png",
+  "cand_file": "example/b/scene_2.png",
+  "video": false,
+  "cand_left": true
+ },
+ {
+  "id": "control/scene_1",
+  "group": "control (identical)",
+  "kind": "control",
+  "job": "scene_1",
+  "base": "baseline",
+  "cand": "baseline",
+  "base_file": "example/a/scene_1.png",
+  "cand_file": "example/a/scene_1.png",
+  "video": false,
+  "cand_left": true
+ },
+ {
+  "id": "model_b vs model_a/scene_1",
+  "group": "model_b vs model_a",
+  "kind": "test",
+  "job": "scene_1",
+  "base": "baseline",
+  "cand": "candidate",
+  "base_file": "example/a/scene_1.png",
+  "cand_file": "example/b/scene_1.png",
+  "video": false,
+  "cand_left": true
+ },
+ {
+  "id": "model_b vs model_a noise/scene_1",
+  "group": "model_b vs model_a noise",
+  "kind": "noise",
+  "job": "scene_1",
+  "base": "baseline",
+  "cand": "baseline (other seed)",
+  "base_file": "example/a/scene_1.png",
+  "cand_file": "example/noise/scene_1.png",
+  "video": false,
+  "cand_left": false
+ },
+ {
+  "id": "model_b vs model_a noise/clip_1",
+  "group": "model_b vs model_a noise",
+  "kind": "noise",
+  "job": "clip_1",
+  "base": "baseline",
+  "cand": "baseline (other seed)",
+  "base_file": "example/a/clip_1.mp4",
+  "cand_file": "example/noise/clip_1.mp4",
+  "video": true,
+  "cand_left": false
+ },
+ {
+  "id": "model_b vs model_a/clip_1#rep",
+  "group": "model_b vs model_a",
+  "kind": "repeat",
+  "job": "clip_1",
+  "base": "baseline",
+  "cand": "candidate",
+  "base_file": "example/a/clip_1.mp4",
+  "cand_file": "example/b/clip_1.mp4",
+  "video": true,
+  "cand_left": false
+ },
+ {
+  "id": "model_b vs model_a noise/scene_2",
+  "group": "model_b vs model_a noise",
+  "kind": "noise",
+  "job": "scene_2",
+  "base": "baseline",
+  "cand": "baseline (other seed)",
+  "base_file": "example/a/scene_2.png",
+  "cand_file": "example/noise/scene_2.png",
+  "video": false,
+  "cand_left": true
+ },
+ {
+  "id": "model_b vs model_a/clip_1",
+  "group": "model_b vs model_a",
+  "kind": "test",
+  "job": "clip_1",
+  "base": "baseline",
+  "cand": "candidate",
+  "base_file": "example/a/clip_1.mp4",
+  "cand_file": "example/b/clip_1.mp4",
+  "video": true,
+  "cand_left": true
+ },
+ {
+  "id": "model_b vs model_a/scene_2#rep",
+  "group": "model_b vs model_a",
+  "kind": "repeat",
+  "job": "scene_2",
+  "base": "baseline",
+  "cand": "candidate",
+  "base_file": "example/a/scene_2.png",
+  "cand_file": "example/b/scene_2.png",
+  "video": false,
+  "cand_left": false
+ },
+ {
+  "id": "control/clip_1",
+  "group": "control (identical)",
+  "kind": "control",
+  "job": "clip_1",
+  "base": "baseline",
+  "cand": "baseline",
+  "base_file": "example/a/clip_1.mp4",
+  "cand_file": "example/a/clip_1.mp4",
+  "video": true,
+  "cand_left": true
+ }
+]

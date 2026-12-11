@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blind A/B</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --bg:#0e0e0e; --panel:#181818; --line:#2c2c2c; --fg:#e6e6e6; --dim:#8a8a8a; --good:#2ecc71; --bad:#ff5e57; --mid:#f0c419; }
+* { box-sizing:border-box; }
+html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px/1.4 -apple-system,system-ui,sans-serif; }
+body { display:flex; flex-direction:column; }
+#top { display:flex; align-items:center; gap:14px; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--line); }
+#bar { flex:1; height:6px; background:#2a2a2a; border-radius:3px; overflow:hidden; }
+#bar i { display:block; height:100%; background:#5aa9ff; width:0; transition:width .2s; }
+#count { font-variant-numeric:tabular-nums; min-width:70px; text-align:right; }
+#hint { color:var(--dim); font-size:12px; }
+#soundhint { display:none; color:var(--mid); font-size:12px; }
+#stage { flex:1; display:flex; min-height:0; }
+.pane { flex:1; position:relative; overflow:hidden; cursor:grab; border-right:1px solid var(--line); }
+.pane:last-child { border-right:0; }
+.pane.drag { cursor:grabbing; }
+.pane.pix .m { image-rendering:pixelated; }
+.m { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; -webkit-user-drag:none; }
+.side { position:absolute; top:10px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.7); padding:3px 12px; border-radius:12px; font-weight:600; letter-spacing:.5px; pointer-events:none; }
+.pane.swapped .side::after { content:" (swapped)"; color:var(--mid); font-weight:400; }
+.pane.audio .side::before { content:"\1F50A  "; }
+#bottom { display:flex; gap:10px; padding:10px 14px; background:var(--panel); border-top:1px solid var(--line); align-items:stretch; }
+.vote { flex:1; border:1px solid #3a3a3a; background:#222; color:var(--fg); border-radius:8px; padding:12px 8px; font:inherit; font-size:15px; cursor:pointer; }
+.vote:hover { background:#2c2c2c; }
+.vote small { display:block; color:var(--dim); font-size:11px; margin-top:2px; }
+.vote.l { border-color:#3d6a9e; } .vote.r { border-color:#3d6a9e; } .vote.s { border-color:#6a6a6a; } .vote.b { border-color:#7a3a3a; }
+.vote.picked { outline:2px solid #fff; }
+#tags { display:flex; flex-wrap:wrap; gap:4px; }
+.tag { background:#1d1d1d; border:1px solid #3a3a3a; color:#bbb; border-radius:12px; padding:2px 9px; font-size:12px; cursor:pointer; user-select:none; }
+.tag.on { background:#5a2a2a; border-color:#c55; color:#fff; }
+#cwrap { flex:2.2; display:flex; flex-direction:column; gap:6px; }
+#comment { flex:1; min-height:38px; resize:none; background:#111; color:var(--fg); border:1px solid #3a3a3a; border-radius:8px; padding:8px; font:inherit; }
+#tools { display:flex; gap:6px; }
+#tools button { background:#222; color:var(--fg); border:1px solid #3a3a3a; border-radius:6px; padding:3px 8px; font:inherit; font-size:12px; cursor:pointer; }
+#pp { display:none; }
+#done { display:none; flex:1; overflow:auto; padding:24px 28px; }
+#done h1 { margin:0 0 6px; font-size:22px; }
+table { border-collapse:collapse; margin:14px 0 24px; font-variant-numeric:tabular-nums; }
+th,td { border-bottom:1px solid var(--line); padding:6px 12px; text-align:left; vertical-align:top; }
+th { color:var(--dim); font-weight:500; }
+.g { color:var(--good); } .r { color:var(--bad); } .y { color:var(--mid); }
+a { color:#7fb8ff; }
+kbd { background:#262626; border:1px solid #444; border-radius:3px; padding:0 4px; font-size:11px; }
+</style>
+</head>
+<body>
+<div id="top">
+  <b>Blind A/B</b>
+  <div id="bar"><i></i></div>
+  <span id="count"></span>
+  <span id="soundhint">click once to enable sound</span>
+  <span id="hint">wheel: zoom · double click: 1:1 / fit · hold <kbd>space</kbd>: swap sides · <kbd>P</kbd> pause · <kbd>M</kbd> mute · hover a video for sound</span>
+</div>
+<div id="stage"></div>
+<div id="done"></div>
+<div id="bottom">
+  <button class="vote l" data-v="left" data-s="much">&#8647; Left<br>much better<small>1</small></button>
+  <button class="vote l" data-v="left" data-s="slight">&larr; Left<br>slightly better<small>2 or &larr;</small></button>
+  <button class="vote s" data-v="same">Same<small>3 or &darr;</small></button>
+  <button class="vote r" data-v="right" data-s="slight">Right &rarr;<br>slightly better<small>4 or &rarr;</small></button>
+  <button class="vote r" data-v="right" data-s="much">Right &#8649;<br>much better<small>5</small></button>
+  <button class="vote b" data-v="both_bad">Both bad<small>B</small></button>
+  <div id="cwrap">
+    <div id="tags"></div>
+    <textarea id="comment" placeholder="Tags above: what is wrong with the WORSE side (optional). Comment is optional too. C focuses this box, Esc leaves it"></textarea>
+    <div id="tools"><button id="pp" title="Play / pause (P)">&#9199; Play/Pause (P)</button><button id="back">&#8630; Back (U)</button><button id="skip">Skip</button><button id="finish">Results</button></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const QF = new URLSearchParams(location.search).get("q") || "example/queue.json";
+const KEY = "blind_votes_" + QF;
+const TAGS = ["detail", "skin / texture", "faces", "eyes", "hands / limbs", "composition", "artifacts", "flicker / jitter", "motion", "color", "background", "audio"];
+let tags = new Set();
+let Q = [], votes = {}, i = 0, els = [], z = 1, x = 0, y = 0, W = 0, H = 0;
+
+function load() { try { votes = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { votes = {}; } }
+function store() { try { localStorage.setItem(KEY, JSON.stringify(votes)); } catch (e) {} }
+
+fetch(QF).then(r => r.json()).then(q => {
+  Q = q; load();
+  i = Q.findIndex(p => !votes[p.id]); if (i < 0) return finish();
+  show();
+});
+
+/* ---- audio: muted by default, the hovered video owns the sound ---- */
+let muteAll = false, owner = null, gesture = false, lastMouse = null;
+const videos = () => els.filter(e => e.tagName === "VIDEO");
+const userActive = () => gesture || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+function updateHint(blocked) {
+  const want = blocked && !!owner && !muteAll && !userActive();
+  $("soundhint").style.display = want ? "inline" : "none";
+}
+function applyAudio() {
+  let blocked = false;
+  videos().forEach(v => {
+    const want = !muteAll && v === owner;
+    v.parentElement.classList.toggle("audio", want && !v.muted);
+    if (!want) { v.muted = true; return; }
+    if (!userActive()) { blocked = true; return; }
+    v.muted = false;
+    v.parentElement.classList.add("audio");
+    // unmuting can make the browser pause the element; keep it playing muted if that happens
+    if (!paused && v.paused) v.play().catch(() => { v.muted = true; v.parentElement.classList.remove("audio"); blocked = true; updateHint(true); });
+  });
+  updateHint(blocked);
+}
+function setOwner(el) { owner = el; applyAudio(); }
+function ownerFromPointer() {
+  if (!lastMouse) return null;
+  const pn = document.elementFromPoint(lastMouse.x, lastMouse.y);
+  const m = pn && pn.closest(".pane");
+  const el = m && m.querySelector(".m");
+  return el && el.tagName === "VIDEO" ? el : null;
+}
+document.addEventListener("mousemove", e => { lastMouse = { x: e.clientX, y: e.clientY }; }, true);
+["pointerdown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, () => {
+  if (!gesture) { gesture = true; applyAudio(); }
+}, true));
+
+/* ---- play / pause for the whole pair ---- */
+let paused = false;
+function setPaused(on) {
+  paused = on;
+  const vs = videos();
+  if (!vs.length) return;
+  if (on) {
+    vs.forEach(v => v.pause());
+    if (vs[1]) vs[1].currentTime = vs[0].currentTime;
+  } else {
+    vs.forEach(v => { const r = v.play(); if (r && r.catch) r.catch(() => {}); });
+    applyAudio();
+  }
+  $("pp").textContent = on ? "▶ Play (P)" : "⏸ Pause (P)";
+}
+function togglePause() {
+  const vs = videos(); if (!vs.length) return;
+  setPaused(!paused);
+}
+
+function show() {
+  $("done").style.display = "none"; $("stage").style.display = "flex"; $("bottom").style.display = "flex";
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  const p = Q[i];
+  $("count").textContent = `${i + 1} / ${Q.length}`;
+  $("bar").firstElementChild.style.width = (100 * Object.keys(votes).length / Q.length) + "%";
+  const files = p.cand_left ? [p.cand_file, p.base_file] : [p.base_file, p.cand_file];
+  const st = $("stage"); st.innerHTML = "";
+  swapped = false; paused = false; owner = null;
+  $("pp").style.display = p.video ? "inline-block" : "none";
+  $("pp").textContent = "⏸ Pause (P)";
+  updateHint(false);
+  els = files.map((f, k) => {
+    const pane = document.createElement("div"); pane.className = "pane";
+    const el = p.video ? Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, autoplay: true, preload: "auto" }) : new Image();
+    el.className = "m"; el.src = f; el.draggable = false;
+    pane.appendChild(el);
+    pane.insertAdjacentHTML("beforeend", `<div class="side">${k ? "RIGHT" : "LEFT"}</div>`);
+    if (p.video) {
+      pane.addEventListener("mouseenter", () => setOwner(el));
+      pane.addEventListener("mouseleave", () => { if (owner === el) setOwner(null); });
+    }
+    st.appendChild(pane);
+    return el;
+  });
+  const prev = votes[p.id];
+  $("comment").value = prev ? prev.comment || "" : "";
+  tags = new Set(prev ? prev.tags || [] : []); renderTags();
+  document.querySelectorAll(".vote").forEach(b => b.classList.toggle("picked", !!prev && b.dataset.v === prev.side_choice && (b.dataset.s || "") === (prev.strength || "")));
+  const ready = el => new Promise(r => p.video ? (el.readyState >= 1 ? r() : el.addEventListener("loadedmetadata", r, { once: true })) : (el.complete && el.naturalWidth ? r() : (el.onload = r, el.onerror = r)));
+  Promise.all(els.map(ready)).then(() => {
+    const d = els.map(e => p.video ? [e.videoWidth, e.videoHeight] : [e.naturalWidth, e.naturalHeight]);
+    W = d[0][0] || 1; H = d[0][1] || 1;
+    els.forEach(e => { e.style.width = W + "px"; e.style.height = H + "px"; });
+    fit(); wire();
+    if (p.video) { syncVideos(); setOwner(ownerFromPointer()); }
+  });
+}
+
+function panes() { return [...document.querySelectorAll(".pane")]; }
+function apply() {
+  els.forEach(e => e.style.transform = `translate(${x}px,${y}px) scale(${z})`);
+  panes().forEach(pn => pn.classList.toggle("pix", z >= 2));
+}
+function fit() {
+  const pn = panes()[0]; if (!pn || !W) return;
+  z = Math.min(pn.clientWidth / W, pn.clientHeight / H);
+  x = (pn.clientWidth - W * z) / 2; y = (pn.clientHeight - H * z) / 2; apply();
+}
+function zoomAt(nz, cx, cy) {
+  const ix = (cx - x) / z, iy = (cy - y) / z;
+  z = Math.max(0.05, Math.min(24, nz)); x = cx - ix * z; y = cy - iy * z; apply();
+}
+function wire() {
+  panes().forEach(pn => {
+    pn.onwheel = e => { e.preventDefault(); const r = pn.getBoundingClientRect(); zoomAt(z * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); };
+    pn.ondblclick = e => {
+      const r = pn.getBoundingClientRect();
+      const fitZ = Math.min(pn.clientWidth / W, pn.clientHeight / H);
+      if (z > fitZ * 1.05) fit(); else zoomAt(1, e.clientX - r.left, e.clientY - r.top);
+    };
+    pn.onpointerdown = e => {
+      const sx = e.clientX, sy = e.clientY, ox = x, oy = y;
+      pn.setPointerCapture(e.pointerId); pn.classList.add("drag");
+      pn.onpointermove = ev => { x = ox + ev.clientX - sx; y = oy + ev.clientY - sy; apply(); };
+      pn.onpointerup = () => { pn.onpointermove = null; pn.classList.remove("drag"); };
+    };
+  });
+}
+let raf = 0;
+function syncVideos() {
+  cancelAnimationFrame(raf);
+  const [a, b] = els;
+  const t = () => { if (!paused && b && Math.abs(a.currentTime - b.currentTime) > 0.05) b.currentTime = a.currentTime; raf = requestAnimationFrame(t); };
+  t();
+}
+
+let swapped = false;
+function setSwap(on) {
+  if (on === swapped) return; swapped = on;
+  // flex order instead of moving nodes: moving a <video> in the DOM pauses it
+  const [pa, pb] = panes(); if (!pb) return;
+  pa.style.order = on ? 2 : 0; pb.style.order = on ? 1 : 0;
+  pa.classList.toggle("swapped", on); pb.classList.toggle("swapped", on);
+  // panes moved under a stationary pointer: whichever video is there now owns the sound
+  if (videos().length) requestAnimationFrame(() => setOwner(ownerFromPointer()));
+}
+
+function renderTags() {
+  $("tags").innerHTML = TAGS.map(t => `<span class="tag${tags.has(t) ? " on" : ""}">${t}</span>`).join("");
+  $("tags").querySelectorAll(".tag").forEach(el => el.onclick = () => { const t = el.textContent; tags.has(t) ? tags.delete(t) : tags.add(t); renderTags(); });
+}
+function vote(side, strength) {
+  setSwap(false);
+  const p = Q[i];
+  const winner = side === "left" ? (p.cand_left ? "cand" : "base") : side === "right" ? (p.cand_left ? "base" : "cand") : side;
+  const rec = { id: p.id, group: p.group, job: p.job, base: p.base, cand: p.cand, cand_left: !!p.cand_left,
+                kind: p.kind || "test", side_choice: side, strength: (side === "left" || side === "right") ? strength : "", winner, tags: [...tags], comment: $("comment").value.trim() };
+  votes[p.id] = rec; store();
+  fetch("vote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec) }).catch(() => {});
+  next();
+}
+function next() {
+  const j = Q.findIndex((p, k) => k > i && !votes[p.id]);
+  const any = Q.findIndex(p => !votes[p.id]);
+  if (j >= 0) i = j; else if (any >= 0) i = any; else return finish();
+  show();
+}
+function back() { if (i > 0) { i--; show(); } }
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+function finish() {
+  cancelAnimationFrame(raf);
+  videos().forEach(v => v.pause());
+  $("stage").style.display = "none"; $("bottom").style.display = "none"; $("done").style.display = "block";
+  $("count").textContent = `${Object.keys(votes).length} / ${Q.length}`;
+  $("bar").firstElementChild.style.width = (100 * Object.keys(votes).length / Q.length) + "%";
+  const groups = {}, tagCount = {};
+  for (const p of Q) {
+    const v = votes[p.id], gk = p.kind === "repeat" ? "repeats (same pairs, sides flipped)" : p.group;
+    const g = groups[gk] ||= { candMuch: 0, cand: 0, same: 0, base: 0, baseMuch: 0, both_bad: 0, todo: 0 };
+    if (!v) { g.todo++; continue; }
+    if (v.winner === "cand") g[v.strength === "much" ? "candMuch" : "cand"]++;
+    else if (v.winner === "base") g[v.strength === "much" ? "baseMuch" : "base"]++;
+    else g[v.winner]++;
+    if (p.kind !== "repeat" && (v.tags || []).length) {
+      const loser = v.winner === "cand" ? "old" : v.winner === "base" ? "new" : "both";
+      const tc = tagCount[p.group] ||= {};
+      for (const t of v.tags) { tc[t] ||= { new: 0, old: 0, both: 0 }; tc[t][loser]++; }
+    }
+  }
+  let rep = 0, repSame = 0;
+  for (const p of Q) if (p.kind === "repeat") {
+    const a = votes[p.id], b = votes[p.id.replace(/#rep$/, "")];
+    if (a && b) { rep++; if (a.winner === b.winner) repSame++; }
+  }
+  const label = { cand: "new better", base: "old better", same: "same", both_bad: "both bad" };
+  let h = `<h1>Results</h1><div style="color:var(--dim)">"New" is the candidate (arm B), "old" is the baseline (arm A). In noise groups "new" is the same model with another seed; in control groups both sides are identical. If the test group looks like the noise group, the candidate is within random variation.</div>`;
+  h += `<table><tr><th>Group</th><th class="g">new much</th><th class="g">new slightly</th><th class="y">same</th><th class="r">old slightly</th><th class="r">old much</th><th>both bad</th><th>unrated</th></tr>`;
+  for (const [k, g] of Object.entries(groups)) h += `<tr><td>${esc(k)}</td><td class="g">${g.candMuch}</td><td class="g">${g.cand}</td><td class="y">${g.same}</td><td class="r">${g.base}</td><td class="r">${g.baseMuch}</td><td>${g.both_bad}</td><td>${g.todo}</td></tr>`;
+  h += `</table>`;
+  if (rep) h += `<div>Repeats: same answer in ${repSame} of ${rep}.</div>`;
+  const tg = Object.entries(tagCount);
+  if (tg.length) {
+    h += `<h2 style="font-size:16px">Tags: which side has the problem</h2><table><tr><th>Group</th><th>Tag</th><th class="r">on new</th><th class="g">on old</th><th>on both</th></tr>`;
+    for (const [g, tc] of tg) for (const [t, c] of Object.entries(tc)) h += `<tr><td>${esc(g)}</td><td>${esc(t)}</td><td class="r">${c.new}</td><td class="g">${c.old}</td><td>${c.both}</td></tr>`;
+    h += `</table>`;
+  }
+  h += `<h2 style="font-size:16px">All pairs</h2><table><tr><th>#</th><th>Group</th><th>Job</th><th>Answer</th><th>Tags</th><th>Comment</th><th></th></tr>`;
+  Q.forEach((p, k) => {
+    const v = votes[p.id];
+    const cls = !v ? "" : v.winner === "cand" ? "g" : v.winner === "base" ? "r" : "y";
+    h += `<tr><td>${k + 1}</td><td>${p.kind === "repeat" ? "repeat: " : ""}${esc(p.group)}</td><td>${esc(p.job)}</td><td class="${cls}">${v ? label[v.winner] + (v.strength === "much" ? " (much)" : "") : "-"}</td><td>${v && v.tags ? esc(v.tags.join(", ")) : ""}</td><td>${v && v.comment ? esc(v.comment) : ""}</td><td><a href="#" data-k="${k}">open</a></td></tr>`;
+  });
+  h += `</table><button id="reset" style="background:#2a1a1a;color:#f99;border:1px solid #633;border-radius:6px;padding:6px 10px">Reset all answers</button>`;
+  $("done").innerHTML = h;
+  $("done").querySelectorAll("a[data-k]").forEach(a => a.onclick = e => { e.preventDefault(); i = +a.dataset.k; show(); });
+  $("reset").onclick = () => { if (confirm("Erase all answers in this browser? (votes.jsonl on disk stays)")) { votes = {}; store(); i = 0; show(); } };
+}
+
+document.querySelectorAll(".vote").forEach(b => b.onclick = () => { b.blur(); vote(b.dataset.v, b.dataset.s); });
+$("back").onclick = () => { $("back").blur(); back(); };
+$("skip").onclick = () => { $("skip").blur(); next(); };
+$("finish").onclick = () => { $("finish").blur(); finish(); };
+$("pp").onclick = () => { $("pp").blur(); togglePause(); };
+window.addEventListener("resize", fit);
+
+// physical key (e.code) first so non-Latin layouts work, e.key as a fallback
+const keyIs = (e, code, ...chars) => e.code === code || chars.includes(e.key);
+document.addEventListener("keydown", e => {
+  const t = e.target, tn = t && t.tagName;
+  if (tn === "TEXTAREA" || tn === "INPUT" || (t && t.isContentEditable)) { if (e.key === "Escape") t.blur(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if ($("stage").style.display === "none") return;
+  const k = e.key;
+  if (k === "ArrowLeft" || k === "2") vote("left", "slight");
+  else if (k === "ArrowRight" || k === "4") vote("right", "slight");
+  else if (k === "1") vote("left", "much");
+  else if (k === "5") vote("right", "much");
+  else if (k === "ArrowDown" || k === "3") vote("same");
+  else if (keyIs(e, "KeyB", "b", "B")) vote("both_bad");
+  else if (keyIs(e, "KeyC", "c", "C")) { e.preventDefault(); $("comment").focus(); }
+  else if (keyIs(e, "KeyU", "u", "U")) back();
+  else if (keyIs(e, "KeyP", "p", "P")) { if (!e.repeat) togglePause(); }
+  else if (keyIs(e, "KeyM", "m", "M")) { if (!e.repeat) { muteAll = !muteAll; applyAudio(); } }
+  else if (e.code === "Space" || k === " ") { e.preventDefault(); setSwap(true); }
+  else if (keyIs(e, "KeyF", "f", "F")) fit();
+});
+document.addEventListener("keyup", e => { if (e.code === "Space" || e.key === " ") setSwap(false); });
+</script>
+</body>
+</html>
