@@ -14,11 +14,19 @@ Entries (all share the same json shape, see README):
 
 Sides are randomised per pair from a stable hash, so rebuilding after adding
 data keeps the existing ids and sides (and therefore existing votes) valid.
+
+--flip adds an NVIDIA FLIP error map per image pair (PNG in <queue>_flip/ next
+to the queue) and its mean to the queue entry. The maps are computed under
+`uv run --with flip-evaluator --with pillow`; without --flip nothing beyond
+the standard library is needed.
 """
 import argparse
+import hashlib
 import json
 import os
 import random
+import subprocess
+import sys
 
 VIDEO = {".mp4", ".webm", ".mov", ".m4v"}
 IMAGE = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
@@ -51,7 +59,64 @@ def entry(pid, group, kind, job, base_name, cand_name, base_file, cand_file, see
     }
 
 
+def flip_worker(spec_path):
+    import flip_evaluator
+    import numpy as np
+    from PIL import Image
+
+    def load(path):
+        return np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255
+
+    with open(spec_path, encoding="utf-8") as f:
+        spec = json.load(f)
+    means_path = os.path.join(spec["dir"], "means.json")
+    means = {}
+    if os.path.exists(means_path):
+        with open(means_path, encoding="utf-8") as f:
+            means = json.load(f)
+    for k, (name, (ref, test)) in enumerate(sorted(spec["pairs"].items()), 1):
+        emap, mean, _ = flip_evaluator.evaluate(load(ref), load(test), "LDR", parameters={"ppd": spec["ppd"]})
+        Image.fromarray(np.clip(emap * 255 + 0.5, 0, 255).astype(np.uint8)).save(os.path.join(spec["dir"], name))
+        means[name] = float(mean)
+        print(f"flip {k}/{len(spec['pairs'])} {name} mean {mean:.4f}", flush=True)
+    with open(means_path, "w", encoding="utf-8") as f:
+        json.dump(means, f, indent=1)
+
+
+def add_flip(q, root, out, ppd):
+    d = os.path.splitext(os.path.abspath(out))[0] + "_flip"
+    os.makedirs(d, exist_ok=True)
+    pairs = {}
+    for p in q:
+        if p["video"]:
+            continue
+        name = hashlib.sha1(f"{p['base_file']}|{p['cand_file']}|{ppd}".encode()).hexdigest()[:16] + ".png"
+        p["flip_file"] = rel(os.path.join(d, name), root)
+        pairs[name] = [os.path.join(root, p["base_file"]), os.path.join(root, p["cand_file"])]
+    means_path = os.path.join(d, "means.json")
+    means = {}
+    if os.path.exists(means_path):
+        with open(means_path, encoding="utf-8") as f:
+            means = json.load(f)
+    todo = {n: ab for n, ab in pairs.items() if n not in means or not os.path.exists(os.path.join(d, n))}
+    if todo:
+        spec = os.path.join(d, "todo.json")
+        with open(spec, "w", encoding="utf-8") as f:
+            json.dump({"ppd": ppd, "dir": d, "pairs": todo}, f)
+        subprocess.run(["uv", "run", "--no-project", "--with", "flip-evaluator", "--with", "pillow", "python",
+                        os.path.abspath(__file__), "--flip-worker", spec], check=True)
+        os.remove(spec)
+        with open(means_path, encoding="utf-8") as f:
+            means = json.load(f)
+    for p in q:
+        if "flip_file" in p:
+            p["flip_mean"] = round(means[os.path.basename(p["flip_file"])], 6)
+    print(f"flip: {len(pairs)} maps ({len(todo)} new) in {d}, ppd {ppd}")
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--flip-worker":
+        return flip_worker(sys.argv[2])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--a", required=True, help="arm A folder: the baseline / old")
     ap.add_argument("--b", required=True, help="arm B folder: the candidate / new")
@@ -65,6 +130,8 @@ def main():
     ap.add_argument("--seed", default="1")
     ap.add_argument("--root", default=os.path.dirname(os.path.abspath(__file__)), help="folder served by serve.py; queue paths are relative to it")
     ap.add_argument("--out", default="queue.json")
+    ap.add_argument("--flip", action="store_true", help="add an NVIDIA FLIP error map and mean per image pair (needs uv)")
+    ap.add_argument("--ppd", type=float, default=85.5, help="FLIP pixels per degree (default: phone at 30 cm, see README)")
     a = ap.parse_args()
 
     root = os.path.abspath(a.root)
@@ -100,6 +167,8 @@ def main():
         print(f"note: {len(missing)} names exist in only one of A/B and were skipped, e.g. {missing[:3]}")
     if not q:
         raise SystemExit("no matching files found")
+    if a.flip:
+        add_flip(q, root, a.out, a.ppd)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(q, f, indent=1)
     kinds = {}

@@ -21,6 +21,8 @@ body { display:flex; flex-direction:column; }
 .pane.drag { cursor:grabbing; }
 .pane.pix .m { image-rendering:pixelated; }
 .m { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; -webkit-user-drag:none; }
+.fm { display:none; opacity:.8; pointer-events:none; }
+#stage.flip .fm { display:block; }
 .side { position:absolute; top:10px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.7); padding:3px 12px; border-radius:12px; font-weight:600; letter-spacing:.5px; pointer-events:none; }
 .pane.swapped .side::after { content:" (swapped)"; color:var(--mid); font-weight:400; }
 .pane.audio .side::before { content:"\1F50A  "; }
@@ -37,7 +39,8 @@ body { display:flex; flex-direction:column; }
 #comment { flex:1; min-height:38px; resize:none; background:#111; color:var(--fg); border:1px solid #3a3a3a; border-radius:8px; padding:8px; font:inherit; }
 #tools { display:flex; gap:6px; }
 #tools button { background:#222; color:var(--fg); border:1px solid #3a3a3a; border-radius:6px; padding:3px 8px; font:inherit; font-size:12px; cursor:pointer; }
-#pp { display:none; }
+#pp, #flipbtn { display:none; }
+#flipbtn.on { outline:2px solid var(--mid); }
 #done { display:none; flex:1; overflow:auto; padding:24px 28px; }
 #done h1 { margin:0 0 6px; font-size:22px; }
 table { border-collapse:collapse; margin:14px 0 24px; font-variant-numeric:tabular-nums; }
@@ -54,7 +57,7 @@ kbd { background:#262626; border:1px solid #444; border-radius:3px; padding:0 4p
   <div id="bar"><i></i></div>
   <span id="count"></span>
   <span id="soundhint">click once to enable sound</span>
-  <span id="hint">wheel: zoom · double click: 1:1 / fit · hold <kbd>space</kbd>: swap sides · <kbd>P</kbd> pause · <kbd>M</kbd> mute · hover a video for sound</span>
+  <span id="hint">wheel: zoom · double click: 1:1 / fit · hold <kbd>space</kbd>: swap sides · <kbd>P</kbd> pause · <kbd>M</kbd> mute · <kbd>D</kbd> FLIP map · hover a video for sound</span>
 </div>
 <div id="stage"></div>
 <div id="done"></div>
@@ -68,7 +71,7 @@ kbd { background:#262626; border:1px solid #444; border-radius:3px; padding:0 4p
   <div id="cwrap">
     <div id="tags"></div>
     <textarea id="comment" placeholder="Tags above: what is wrong with the WORSE side (optional). Comment is optional too. C focuses this box, Esc leaves it"></textarea>
-    <div id="tools"><button id="pp" title="Play / pause (P)">&#9199; Play/Pause (P)</button><button id="back">&#8630; Back (U)</button><button id="skip">Skip</button><button id="finish">Results</button></div>
+    <div id="tools"><button id="pp" title="Play / pause (P)">&#9199; Play/Pause (P)</button><button id="flipbtn" title="Show the FLIP difference map on both sides (D)">FLIP map (D)</button><button id="back">&#8630; Back (U)</button><button id="skip">Skip</button><button id="finish">Results</button></div>
   </div>
 </div>
 <script>
@@ -77,7 +80,7 @@ const QF = new URLSearchParams(location.search).get("q") || "example/queue.json"
 const KEY = "blind_votes_" + QF;
 const TAGS = ["detail", "skin / texture", "faces", "eyes", "hands / limbs", "composition", "artifacts", "flicker / jitter", "motion", "color", "background", "audio"];
 let tags = new Set();
-let Q = [], votes = {}, i = 0, els = [], z = 1, x = 0, y = 0, W = 0, H = 0;
+let Q = [], votes = {}, i = 0, els = [], fms = [], z = 1, x = 0, y = 0, W = 0, H = 0, flipSeen = false;
 
 function load() { try { votes = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { votes = {}; } }
 function store() { try { localStorage.setItem(KEY, JSON.stringify(votes)); } catch (e) {} }
@@ -151,7 +154,9 @@ function show() {
   $("bar").firstElementChild.style.width = (100 * Object.keys(votes).length / Q.length) + "%";
   const files = p.cand_left ? [p.cand_file, p.base_file] : [p.base_file, p.cand_file];
   const st = $("stage"); st.innerHTML = "";
-  swapped = false; paused = false; owner = null;
+  swapped = false; paused = false; owner = null; flipSeen = false; fms = [];
+  st.classList.remove("flip"); $("flipbtn").classList.remove("on");
+  $("flipbtn").style.display = p.flip_file ? "inline-block" : "none";
   $("pp").style.display = p.video ? "inline-block" : "none";
   $("pp").textContent = "⏸ Pause (P)";
   updateHint(false);
@@ -160,6 +165,10 @@ function show() {
     const el = p.video ? Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, autoplay: true, preload: "auto" }) : new Image();
     el.className = "m"; el.src = f; el.draggable = false;
     pane.appendChild(el);
+    if (p.flip_file) {
+      const fm = Object.assign(new Image(), { className: "m fm", src: p.flip_file, draggable: false });
+      pane.appendChild(fm); fms.push(fm);
+    }
     pane.insertAdjacentHTML("beforeend", `<div class="side">${k ? "RIGHT" : "LEFT"}</div>`);
     if (p.video) {
       pane.addEventListener("mouseenter", () => setOwner(el));
@@ -176,7 +185,7 @@ function show() {
   Promise.all(els.map(ready)).then(() => {
     const d = els.map(e => p.video ? [e.videoWidth, e.videoHeight] : [e.naturalWidth, e.naturalHeight]);
     W = d[0][0] || 1; H = d[0][1] || 1;
-    els.forEach(e => { e.style.width = W + "px"; e.style.height = H + "px"; });
+    els.concat(fms).forEach(e => { e.style.width = W + "px"; e.style.height = H + "px"; });
     fit(); wire();
     if (p.video) { syncVideos(); setOwner(ownerFromPointer()); }
   });
@@ -184,7 +193,7 @@ function show() {
 
 function panes() { return [...document.querySelectorAll(".pane")]; }
 function apply() {
-  els.forEach(e => e.style.transform = `translate(${x}px,${y}px) scale(${z})`);
+  els.concat(fms).forEach(e => e.style.transform = `translate(${x}px,${y}px) scale(${z})`);
   panes().forEach(pn => pn.classList.toggle("pix", z >= 2));
 }
 function fit() {
@@ -231,6 +240,13 @@ function setSwap(on) {
   if (videos().length) requestAnimationFrame(() => setOwner(ownerFromPointer()));
 }
 
+function toggleFlip() {
+  if (!Q[i] || !Q[i].flip_file) return;
+  const on = $("stage").classList.toggle("flip");
+  $("flipbtn").classList.toggle("on", on);
+  if (on) flipSeen = true;
+}
+
 function renderTags() {
   $("tags").innerHTML = TAGS.map(t => `<span class="tag${tags.has(t) ? " on" : ""}">${t}</span>`).join("");
   $("tags").querySelectorAll(".tag").forEach(el => el.onclick = () => { const t = el.textContent; tags.has(t) ? tags.delete(t) : tags.add(t); renderTags(); });
@@ -240,7 +256,8 @@ function vote(side, strength) {
   const p = Q[i];
   const winner = side === "left" ? (p.cand_left ? "cand" : "base") : side === "right" ? (p.cand_left ? "base" : "cand") : side;
   const rec = { id: p.id, group: p.group, job: p.job, base: p.base, cand: p.cand, cand_left: !!p.cand_left,
-                kind: p.kind || "test", side_choice: side, strength: (side === "left" || side === "right") ? strength : "", winner, tags: [...tags], comment: $("comment").value.trim() };
+                kind: p.kind || "test", side_choice: side, strength: (side === "left" || side === "right") ? strength : "", winner, tags: [...tags], comment: $("comment").value.trim(),
+                ...(p.flip_file ? { flip_seen: flipSeen } : {}) };
   votes[p.id] = rec; store();
   fetch("vote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec) }).catch(() => {});
   next();
@@ -308,6 +325,7 @@ $("back").onclick = () => { $("back").blur(); back(); };
 $("skip").onclick = () => { $("skip").blur(); next(); };
 $("finish").onclick = () => { $("finish").blur(); finish(); };
 $("pp").onclick = () => { $("pp").blur(); togglePause(); };
+$("flipbtn").onclick = () => { $("flipbtn").blur(); toggleFlip(); };
 window.addEventListener("resize", fit);
 
 // physical key (e.code) first so non-Latin layouts work, e.key as a fallback
@@ -330,6 +348,7 @@ document.addEventListener("keydown", e => {
   else if (keyIs(e, "KeyM", "m", "M")) { if (!e.repeat) { muteAll = !muteAll; applyAudio(); } }
   else if (e.code === "Space" || k === " ") { e.preventDefault(); setSwap(true); }
   else if (keyIs(e, "KeyF", "f", "F")) fit();
+  else if (keyIs(e, "KeyD", "d", "D")) { if (!e.repeat) toggleFlip(); }
 });
 document.addEventListener("keyup", e => { if (e.code === "Space" || e.key === " ") setSwap(false); });
 </script>
