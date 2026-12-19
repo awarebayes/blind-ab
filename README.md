@@ -55,6 +55,32 @@ Files are matched by stem. Rebuilding after adding data keeps existing ids and
 side assignments, so earlier votes stay valid. Use `--limit N` to sample, and
 `--root DIR` if the served folder is not this one.
 
+### FLIP difference maps (optional)
+
+`--flip` adds an [NVIDIA FLIP](https://github.com/NVlabs/flip) error map (LDR)
+for every image pair. It needs [uv](https://docs.astral.sh/uv/): the maps are
+computed under `uv run --with flip-evaluator --with pillow` (FLIP's own loader
+reads no JPEG), at build time only. The viewer
+and the other scripts stay standard library.
+
+```
+python build_queue.py --a data/baseline --b data/candidate ... --flip --out data/q.json
+```
+
+The maps go to `data/q_flip/` (PNG, magma: black = no visible difference), and
+each entry gets `flip_file` and `flip_mean`. Rebuilds reuse maps already
+computed. Video pairs get no map.
+
+`--ppd` sets FLIP's pixels per degree. The default 85.5 is a phone at 30 cm:
+an image 1062 px wide on a screen 6.5 cm wide, so
+`ppd = 0.30 * 1062 / 0.065 * pi / 180`. Recompute it for another screen.
+
+In the viewer `D` toggles the map over both sides. It is off on every new pair.
+The map is the same on both sides, so it does not tell which side is which, and
+the mean is never shown. A vote cast after the map was shown records
+`flip_seen: true` (`false` otherwise; queues without maps don't record it), and
+`analyze.py` splits each group by it.
+
 ### Queue json format
 
 A list of pairs:
@@ -80,6 +106,7 @@ A list of pairs:
   old/baseline arm (A), `cand` the new/candidate arm (B).
 - `cand_left`: whether the candidate is shown on the left.
 - `video`: true for mp4/webm, false for images.
+- `flip_file`, `flip_mean`: only with `--flip`, see above.
 
 ## Keyboard
 
@@ -96,6 +123,7 @@ A list of pairs:
 | `M` | mute / unmute all |
 | `U` | back to the previous pair |
 | `F` | fit to pane |
+| `D` | show / hide the FLIP map (queues built with `--flip`) |
 | `C` / `Esc` | focus / leave the comment box (keys are ignored while typing) |
 
 Mouse: wheel zooms, drag pans, double click toggles 1:1 and fit. Click tags to

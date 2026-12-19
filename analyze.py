@@ -97,6 +97,15 @@ def main():
     if not any_tag:
         print("  (none)")
 
+    if any("flip_seen" in v for v in votes.values()):
+        print("\nsplit by whether the FLIP map was shown before the vote")
+        for g in sorted(groups):
+            for seen in (False, True):
+                vs = [v for v in groups[g] if v.get("flip_seen", False) == seen]
+                if vs:
+                    s = stats(vs)
+                    print(f"  {g[:32]:32} {'flip seen' if seen else 'no flip':9} n={s['n']} new={s['new']} old={s['old']} same={s['same']} bad={s['bad']} win rate {fmt(s['rate'])} mean {fmt(s['mean'])}")
+
     reps = [v for v in votes.values() if v.get("kind") == "repeat"]
     agree = n = 0
     for r in reps:
